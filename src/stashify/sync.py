@@ -76,6 +76,14 @@ def remove_entries(removed: list[dict], out_dir: Path) -> list[str]:
             deleted.append(str(candidate))
         except OSError:
             continue
+        # Prune folders left empty by the delete, never out_dir itself.
+        parent = candidate.parent
+        while parent != out_dir and out_dir in parent.parents:
+            try:
+                parent.rmdir()
+            except OSError:
+                break
+            parent = parent.parent
     return deleted
 
 

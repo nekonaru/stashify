@@ -36,17 +36,97 @@ def test_save_api_without_credentials(monkeypatch, capsys):
     assert "credentials" in (captured.err + captured.out).lower()
 
 
-def test_meta_api_without_credentials(monkeypatch, capsys):
+def test_meta_api_without_credentials(monkeypatch, capsys, tmp_path):
+    audio = tmp_path / "song.mp3"
+    audio.write_bytes(b"x")
     monkeypatch.delenv("SPOTIFY_CLIENT_ID", raising=False)
     monkeypatch.delenv("SPOTIFY_CLIENT_SECRET", raising=False)
     code = main([
         "meta",
-        "song.mp3",
+        str(audio),
         "--url",
         "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC",
         "--provider", "api",
     ])
     assert code == 1
+
+
+def test_meta_missing_files_checked_before_network(monkeypatch, tmp_path, capsys):
+    def must_not_fetch(args, urls):
+        raise AssertionError("metadata fetched before files were validated")
+
+    monkeypatch.setattr("stashify.cli._fetch", must_not_fetch)
+    code = main([
+        "meta",
+        str(tmp_path / "missing.mp3"),
+        "--url",
+        "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC",
+    ])
+    assert code == 1
+    assert "File not found" in capsys.readouterr().out
+
+
+def test_meta_failed_cover_fetch_does_not_disable_later_files(monkeypatch, tmp_path):
+    from stashify.models import Track
+
+    files = [tmp_path / f"song{i}.mp3" for i in range(2)]
+    for f in files:
+        f.write_bytes(b"x")
+    tracks = [Track(title=f"Song {i}", artists=["Artist"]) for i in range(2)]
+    monkeypatch.setattr("stashify.cli._fetch", lambda args, urls: tracks)
+    # First cover fetch fails (None), the second would succeed.
+    covers = iter([None, (b"png", "image/png")])
+    monkeypatch.setattr(
+        "stashify.cli.fetch_cover", lambda track: next(covers, (b"png", "image/png"))
+    )
+    monkeypatch.setattr("stashify.cli.fetch_lyrics", lambda track: None)
+    tagged = []
+    monkeypatch.setattr(
+        "stashify.cli.tag_file",
+        lambda path, track, cover, lyrics: tagged.append((path.name, cover)),
+    )
+    code = main([
+        "meta", str(files[0]), str(files[1]),
+        "--url", "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC",
+    ])
+    assert code == 0
+    # The second file still gets its cover even though the first fetch failed.
+    assert tagged[1][1] == (b"png", "image/png")
+
+
+def test_sync_dry_run_is_side_effect_free(monkeypatch, tmp_path, capsys):
+    from stashify.models import Track
+
+    out_dir = tmp_path / "music"
+    out_dir.mkdir()
+    state_path = out_dir / "stashify.sync.json"
+    state_path.write_text(
+        '{"version": 1, "url": "", "entries": [{"key": "old", "path": "old.mp3"}]}',
+        encoding="utf-8",
+    )
+    (out_dir / "old.mp3").write_bytes(b"x")
+    tracks = [Track(title="New", artists=["Artist"])]
+
+    monkeypatch.setattr("stashify.cli._fetch", lambda args, urls: tracks)
+    monkeypatch.setattr(
+        "stashify.cli.process_tracks",
+        lambda missing, options: [],
+    )
+
+    def must_not_delete(*args, **kwargs):
+        raise AssertionError("dry run deleted files")
+
+    monkeypatch.setattr("stashify.cli.remove_entries", must_not_delete)
+    monkeypatch.setattr("stashify.cli.save_state", must_not_delete)
+
+    code = main([
+        "sync", "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC",
+        "-o", str(out_dir), "--dry-run",
+    ])
+    assert code == 0
+    assert "Would remove" in capsys.readouterr().out
+    assert (out_dir / "old.mp3").exists()
+    assert "old" in state_path.read_text(encoding="utf-8")
 
 
 def test_dry_run_skips_detail_lookups(monkeypatch, capsys):
