@@ -1,10 +1,19 @@
 
 
+import json
+import subprocess
+
 import pytest
 
-from stashify.download import validate_bitrate, verify_media
+from stashify.download import (
+    _ffprobe_duration,
+    download_audio,
+    validate_bitrate,
+    verify_media,
+)
 from stashify.errors import DownloadError
 from stashify.models import Track
+from stashify.sources import Source
 
 
 @pytest.mark.parametrize(
@@ -49,6 +58,7 @@ def test_empty_file_fails(tmp_path):
 def test_verified_when_duration_close(monkeypatch, tmp_path):
     target = tmp_path / "track.mp3"
     target.write_bytes(b"not really audio")
+    monkeypatch.setattr("stashify.download.shutil.which", lambda name: "ffprobe")
     monkeypatch.setattr(
         "stashify.download._ffprobe_duration", lambda path, ffprobe=None: 214.0
     )
@@ -60,6 +70,7 @@ def test_verified_when_duration_close(monkeypatch, tmp_path):
 def test_warning_when_duration_wildly_off(monkeypatch, tmp_path):
     target = tmp_path / "track.mp3"
     target.write_bytes(b"some audio")
+    monkeypatch.setattr("stashify.download.shutil.which", lambda name: "ffprobe")
     monkeypatch.setattr(
         "stashify.download._ffprobe_duration", lambda path, ffprobe=None: 900.0
     )
@@ -71,6 +82,7 @@ def test_warning_when_duration_wildly_off(monkeypatch, tmp_path):
 def test_corrupt_ffprobe_failure(monkeypatch, tmp_path):
     target = tmp_path / "track.mp3"
     target.write_bytes(b"definitely not audio")
+    monkeypatch.setattr("stashify.download.shutil.which", lambda name: "ffprobe")
 
     def boom(path, ffprobe=None):
         from stashify.errors import DownloadError
@@ -96,6 +108,7 @@ def test_missing_ffprobe_keeps_file(monkeypatch, tmp_path):
 def test_ffprobe_timeout_keeps_file(monkeypatch, tmp_path):
     target = tmp_path / "track.mp3"
     target.write_bytes(b"slow disk, big file")
+    monkeypatch.setattr("stashify.download.shutil.which", lambda name: "ffprobe")
 
     def boom(path, ffprobe=None):
         from stashify.errors import DownloadError
@@ -106,3 +119,80 @@ def test_ffprobe_timeout_keeps_file(monkeypatch, tmp_path):
     ok, detail = verify_media(target, make_track())
     assert ok is True
     assert "could not verify" in detail
+
+
+# _ffprobe_duration --------------------------------------------------------
+
+
+def _completed(stdout="", stderr="", returncode=0):
+    return subprocess.CompletedProcess(
+        args=["ffprobe"], returncode=returncode, stdout=stdout, stderr=stderr
+    )
+
+
+def test_ffprobe_duration_parses_json(monkeypatch, tmp_path):
+    target = tmp_path / "track.mp3"
+    target.write_bytes(b"x")
+    monkeypatch.setattr(
+        "stashify.download.subprocess.run",
+        lambda command, **kwargs: _completed(json.dumps({"format": {"duration": "123.45"}})),
+    )
+    assert _ffprobe_duration(target, "ffprobe") == pytest.approx(123.45)
+
+
+def test_ffprobe_duration_reports_bad_exit(monkeypatch, tmp_path):
+    target = tmp_path / "track.mp3"
+    target.write_bytes(b"x")
+    monkeypatch.setattr(
+        "stashify.download.subprocess.run",
+        lambda command, **kwargs: _completed(stderr="Invalid data found", returncode=1),
+    )
+    with pytest.raises(DownloadError, match="Invalid data found"):
+        _ffprobe_duration(target, "ffprobe")
+
+
+def test_ffprobe_duration_reports_timeout(monkeypatch, tmp_path):
+    target = tmp_path / "track.mp3"
+    target.write_bytes(b"x")
+
+    def timeout(command, **kwargs):
+        raise subprocess.TimeoutExpired(cmd="ffprobe", timeout=30)
+
+    monkeypatch.setattr("stashify.download.subprocess.run", timeout)
+    with pytest.raises(DownloadError, match="timed out"):
+        _ffprobe_duration(target, "ffprobe")
+
+
+def test_ffprobe_duration_reports_missing_binary(monkeypatch, tmp_path):
+    target = tmp_path / "track.mp3"
+    target.write_bytes(b"x")
+
+    def missing(command, **kwargs):
+        raise FileNotFoundError()
+
+    monkeypatch.setattr("stashify.download.subprocess.run", missing)
+    with pytest.raises(DownloadError, match="not runnable"):
+        _ffprobe_duration(target, "ffprobe")
+
+
+# download_audio validation ------------------------------------------------
+
+
+def _source():
+    return Source(url="https://www.youtube.com/watch?v=abc", title="x")
+
+
+def test_download_audio_rejects_unknown_format(tmp_path):
+    with pytest.raises(DownloadError, match="Unsupported audio format"):
+        download_audio(_source(), tmp_path / "song", audio_format="ogg")
+
+
+def test_download_audio_rejects_bad_bitrate(tmp_path):
+    with pytest.raises(DownloadError, match="Invalid bitrate"):
+        download_audio(_source(), tmp_path / "song", bitrate="banana")
+
+
+def test_download_audio_requires_ffmpeg(monkeypatch, tmp_path):
+    monkeypatch.setattr("stashify.download.ffmpeg_available", lambda: False)
+    with pytest.raises(DownloadError, match="FFmpeg"):
+        download_audio(_source(), tmp_path / "song")
