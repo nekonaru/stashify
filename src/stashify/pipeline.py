@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -42,7 +43,7 @@ class TrackResult:
 
 @dataclass
 class _State:
-    claimed: set[Path]
+    claimed: set[str]
     cover_cache: dict[str, tuple[bytes, str] | None]
     claim_lock: threading.Lock
     cover_lock: threading.Lock
@@ -93,16 +94,18 @@ def _process_one(
     label = track.display()
     prefix = f"[{index}/{total}] {label}"
     target = target_path(options, track)
+    claim_key = os.path.normcase(str(target.resolve()))
 
     with state.claim_lock:
-        is_duplicate = target in state.claimed
-        state.claimed.add(target)
+        is_duplicate = claim_key in state.claimed
+        state.claimed.add(claim_key)
 
     if is_duplicate:
         result = TrackResult(track, "skipped", target, detail="duplicate target in this run")
         _emit(state, progress, f"{prefix} - skipped (duplicate name)")
         return result
-    if target.exists() and not options.overwrite:
+    # A leftover zero-byte file is a failed earlier attempt, not a finished track.
+    if target.exists() and target.stat().st_size > 0 and not options.overwrite:
         result = TrackResult(track, "skipped", target, detail="already exists")
         _emit(state, progress, f"{prefix} - skipped (exists)")
         return result

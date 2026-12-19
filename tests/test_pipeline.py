@@ -84,6 +84,25 @@ def test_pipeline_deletes_corrupt_file_on_verify_failure(tmp_path, monkeypatch):
     assert list(tmp_path.glob("*.mp3")) == []
 
 
+def test_zero_byte_existing_file_is_redownloaded(tmp_path, monkeypatch):
+    _patch_network(monkeypatch, tmp_path)
+    leftover = tmp_path / "Song.mp3"
+    leftover.write_bytes(b"")  # a failed earlier attempt
+    tracks = [Track(title="Song", artists=["Artist"])]
+    options = TrackOptions(
+        out_dir=tmp_path,
+        template="{title}",
+        audio_format="mp3",
+        bitrate="192k",
+        jobs=1,
+        embed_cover=False,
+        embed_lyrics=False,
+    )
+    results = process_tracks(tracks, options, progress=lambda m: None)
+    assert results[0].status == "downloaded"
+    assert leftover.stat().st_size > 0
+
+
 def test_parallel_pipeline_no_clobber(tmp_path, monkeypatch):
     _patch_network(monkeypatch, tmp_path)
     tracks = [Track(title="Same", artists=["Artist"]) for _ in range(3)]
