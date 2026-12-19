@@ -316,17 +316,18 @@ def _cmd_url(args: argparse.Namespace) -> int:
 def _cmd_meta(args: argparse.Namespace) -> int:
     config = load_config()
     cli_cover = getattr(args, "cover", None)
-    cover = _pick_flag(cli_cover, not bool(config.get("no_cover", False)), default=True)
+    want_cover = _pick_flag(cli_cover, not bool(config.get("no_cover", False)), default=True)
     cli_lyrics = getattr(args, "lyrics", None)
-    lyrics = _pick_flag(cli_lyrics, not bool(config.get("no_lyrics", False)), default=True)
+    want_lyrics = _pick_flag(cli_lyrics, not bool(config.get("no_lyrics", False)), default=True)
 
-    tracks = _fetch(args, [args.url])
     files = [Path(f) for f in args.files]
     missing = [f for f in files if not f.is_file()]
     if missing:
         for f in missing:
             print(f"File not found: {f}")
         return 1
+
+    tracks = _fetch(args, [args.url])
     limit = min(len(files), len(tracks))
     if len(files) != len(tracks):
         print(
@@ -336,8 +337,10 @@ def _cmd_meta(args: argparse.Namespace) -> int:
     failures = 0
     for path, track in zip(files, tracks, strict=False):
         try:
-            cover = fetch_cover(track) if cover else None
-            lyrics = fetch_lyrics(track) if lyrics else None
+            # Separate names from the flags: a failed fetch must not disable
+            # cover or lyrics for the files that come after it.
+            cover = fetch_cover(track) if want_cover else None
+            lyrics = fetch_lyrics(track) if want_lyrics else None
             tag_file(path, track, cover, lyrics)
             print(f"Tagged {path} -> {track.display()}")
         except Exception as exc:
@@ -356,14 +359,31 @@ def _cmd_sync(args: argparse.Namespace) -> int:
     missing, removed = plan_sync(state, tracks)
     print(f"Syncing: {out_dir}")
 
+    if options.dry_run:
+        # A dry run must not touch the disk: no deletes, no state write.
+        for entry in removed:
+            print(f"Would remove (no longer in playlist): {entry.get('path')}")
+        if missing:
+            process_tracks(missing, options)
+        else:
+            print("Directory is already in sync.")
+        print(
+            f"Dry run: {len(missing)} to download, {len(removed)} to remove, "
+            f"nothing was changed."
+        )
+        return 0
+
     deleted = remove_entries(removed, out_dir)
     for path in deleted:
         print(f"Removed (no longer in playlist): {path}")
 
+    downloaded = 0
+    counts_failed = 0
     if missing:
         results = process_tracks(missing, options)
         for result in results:
             if result.status == "downloaded" and result.path:
+                downloaded += 1
                 key = state_entry(result.track, result.path, out_dir)["key"]
                 state["entries"] = [
                     e for e in state["entries"] if e.get("key") != key
@@ -371,6 +391,7 @@ def _cmd_sync(args: argparse.Namespace) -> int:
                 state["entries"].append(
                     state_entry(result.track, result.path, out_dir)
                 )
+        counts_failed = sum(1 for r in results if r.status == "failed")
     else:
         print("Directory is already in sync.")
 
@@ -394,11 +415,8 @@ def _cmd_sync(args: argparse.Namespace) -> int:
 
     save_state(state_path, state)
 
-    counts_failed = 0
-    if missing:
-        counts_failed = sum(1 for r in results if r.status == "failed")
     print(
-        f"Sync complete: {len(missing)} to download, {len(removed)} removed, "
+        f"Sync complete: {downloaded} downloaded, {len(removed)} removed, "
         f"{len(tracks)} track(s) now in the playlist."
     )
     return 1 if counts_failed else 0

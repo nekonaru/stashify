@@ -2,6 +2,35 @@
 
 All notable changes to Stashify are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v1.5.1
+
+Polish pass: safer sync dry runs, a stricter meta command, and tests that no longer depend on FFmpeg being installed.
+
+### Bug fixes
+
+- **Sync dry run is now read-only.** `stashify sync --dry-run` used to delete removed tracks and rewrite the state file; it now only prints what would be removed and downloaded.
+- **Meta no longer disables cover or lyrics after one failed fetch.** A missing cover for one file used to turn embedding off for every later file in the same run.
+- **Meta checks files before network calls.** Missing files are reported immediately, without contacting Spotify.
+- **Doctor handles a missing Downloads folder.** A folder that does not exist yet is reported as "will be created" when its parent is writable, instead of failing.
+- **Zero-byte leftovers are re-downloaded.** An empty file from an earlier failed attempt is no longer treated as a finished track.
+- **Tests are hermetic.** The download tests no longer depend on ffprobe being installed on the machine running them.
+- **Download fallback stays audio-only.** The post-conversion file picker ignores non-audio leftovers such as subtitles or thumbnails.
+
+### Improvements
+
+- **Sync summary counts real downloads.** The final line reports how many tracks were actually downloaded, not how many were planned.
+- **Empty folders are pruned.** Removing tracks during sync also removes the folders they leave empty, never the output folder itself.
+- **Faster embed parsing.** Page bodies are collected as chunks and joined once instead of repeatedly concatenated.
+- **Consistent duplicate detection.** Target paths are compared case-insensitively on Windows, so two tracks that differ only in case cannot overwrite each other.
+- **Fallback tagging writes lyrics too.** Containers without a dedicated tagging path now get best-effort lyrics as well.
+
+### Usage
+
+```bash
+pip install --upgrade stashify-cli
+stashify sync "https://open.spotify.com/playlist/PLAYLIST_ID" -o "D:\Music\MyList" --dry-run
+```
+
 ## v1.5.0
 
 Downloads are verified after the fact, SoundCloud backs up YouTube, and downloads can drop straight into a playlist file.

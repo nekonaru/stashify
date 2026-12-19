@@ -100,3 +100,20 @@ def test_remove_entries_handles_legacy_backslash_paths(tmp_path):
     deleted = remove_entries([{"key": "k", "path": "sub\\song.mp3"}], out_dir)
     assert str(legacy) in deleted
     assert not legacy.exists()
+
+
+def test_remove_entries_prunes_empty_folders(tmp_path):
+    out_dir = tmp_path / "music"
+    nested = out_dir / "album" / "disc1"
+    nested.mkdir(parents=True)
+    song = nested / "song.mp3"
+    song.write_bytes(b"x")
+    keep = out_dir / "keep"
+    keep.mkdir()
+    (keep / "other.mp3").write_bytes(b"y")
+
+    remove_entries([{"key": "k", "path": "album/disc1/song.mp3"}], out_dir)
+
+    assert not (out_dir / "album").exists()  # both empty levels pruned
+    assert keep.exists()  # non-empty folders stay
+    assert out_dir.exists()  # never prunes the root

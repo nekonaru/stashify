@@ -178,9 +178,12 @@ def download_audio(
     expected = output_base.with_suffix("." + audio_format)
     if expected.exists():
         return expected
-    # Fall back: pick up whatever the postprocessor produced.
+    # Fall back: pick up whatever the postprocessor produced, audio only.
     candidates = sorted(
-        output_base.parent.glob(output_base.name + ".*"),
+        (
+            p for p in output_base.parent.glob(output_base.name + ".*")
+            if p.suffix.lower().lstrip(".") in AUDIO_FORMATS
+        ),
         key=lambda p: p.stat().st_mtime,
         reverse=True,
     )

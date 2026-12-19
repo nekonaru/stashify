@@ -110,13 +110,14 @@ class EmbedResolver:
         except requests.RequestException as exc:
             raise StashifyError(f"Could not reach Spotify embed pages: {exc}") from exc
 
-        content = b""
+        chunks: list[bytes] = []
         limit = MAX_EMBED_BYTES
         for chunk in response.iter_content(chunk_size=64 * 1024):
             limit -= len(chunk)
             if limit < 0:
                 raise StashifyError("Spotify embed page is unexpectedly large.")
-            content += chunk
+            chunks.append(chunk)
+        content = b"".join(chunks)
         if response.status_code != 200:
             raise StashifyError(
                 f"Spotify embed request failed ({response.status_code}). "

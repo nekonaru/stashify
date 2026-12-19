@@ -235,6 +235,11 @@ def _assign_simple(audio, track: Track, lyrics: str | None) -> None:
         audio["TIT2"] = track.title
     except Exception:
         pass
+    if lyrics:
+        try:
+            audio["USLT"] = lyrics
+        except Exception:
+            pass
     audio.save()
 
 

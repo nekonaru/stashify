@@ -55,10 +55,20 @@ def check_download_dir() -> tuple[str, bool, str]:
         folder = default_download_dir()
     except Exception as exc:
         return ("Downloads folder found", False, f"failed: {exc}")
+    if folder.exists() and not folder.is_dir():
+        return ("Downloads folder found", False, f"{folder} exists but is not a directory")
     if not folder.exists():
-        return ("Downloads folder exists", False, f"{folder} does not exist")
-    if not folder.is_dir():
-        return ("Downloads folder exists", False, f"{folder} exists but is not a directory")
+        # The downloader creates it on first use; only the parent must be writable.
+        anchor = folder
+        while not anchor.exists() and anchor != anchor.parent:
+            anchor = anchor.parent
+        if not os.access(anchor, os.W_OK):
+            return (
+                "Downloads folder writable",
+                False,
+                f"{folder} cannot be created: {anchor} is not writable",
+            )
+        return ("Downloads folder writable", True, f"{folder} (will be created)")
     w_ok = os.access(folder, os.W_OK)
     return (
         "Downloads folder writable",
