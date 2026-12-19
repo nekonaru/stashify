@@ -12,9 +12,10 @@ acknowledge reports within 7 days.
 ## Scope
 
 Stashify is a command line tool. It runs on your machine, reads files you
-choose and reaches out to Spotify's public embed pages, the YouTube service
-(through yt-dlp) and a community lyrics endpoint. It does not listen on any
-network port and it does not store credentials on disk.
+choose and reaches out to Spotify's public embed pages, YouTube and SoundCloud
+(through yt-dlp) and the lrclib.net lyrics API (with lyrics.ovh as fallback).
+It does not listen on any network port and it does not store credentials on
+disk.
 
 ## What you should know
 

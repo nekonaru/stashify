@@ -2,6 +2,35 @@
 
 Semua perubahan penting di Stashify didokumentasikan di file ini. Formatnya mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), dan project ini mengikuti [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v1.5.1
+
+Polish pass: sync dry run lebih aman, command meta lebih ketat, dan tes tidak lagi bergantung pada FFmpeg yang terpasang.
+
+### Perbaikan bug
+
+- **Sync dry run sekarang read-only.** `stashify sync --dry-run` sebelumnya menghapus track yang hilang dan menulis ulang state file; sekarang hanya mencetak apa yang akan dihapus dan diunduh.
+- **Meta tidak lagi mematikan cover atau lirik setelah satu fetch gagal.** Cover yang tidak tersedia untuk satu file sebelumnya menonaktifkan embedding untuk semua file berikutnya dalam run yang sama.
+- **Meta memeriksa file sebelum network call.** File yang tidak ada langsung dilaporkan, tanpa menghubungi Spotify.
+- **Doctor menangani folder Downloads yang belum ada.** Folder yang belum dibuat dilaporkan sebagai "will be created" jika parent-nya writable, bukan gagal.
+- **Sisa file 0 byte diunduh ulang.** File kosong dari percobaan gagal sebelumnya tidak lagi dianggap track yang selesai.
+- **Tes hermetis.** Tes download tidak lagi bergantung pada ffprobe yang terpasang di mesin yang menjalankannya.
+- **Fallback download tetap audio-only.** Pemilih file setelah konversi mengabaikan sisa file non-audio seperti subtitle atau thumbnail.
+
+### Peningkatan
+
+- **Ringkasan sync menghitung unduhan nyata.** Baris akhir melaporkan berapa track yang benar-benar diunduh, bukan berapa yang direncanakan.
+- **Folder kosong dipangkas.** Menghapus track saat sync juga menghapus folder yang jadi kosong, tidak pernah folder output itu sendiri.
+- **Parsing embed lebih cepat.** Body halaman dikumpulkan sebagai chunk lalu digabung sekali, bukan dikonkatenasi berulang.
+- **Deteksi duplikat konsisten.** Path target dibandingkan case-insensitive di Windows, sehingga dua track yang hanya beda huruf tidak saling menimpa.
+- **Fallback tagging menulis lirik juga.** Container tanpa jalur tagging khusus sekarang mendapat lirik best-effort juga.
+
+### Penggunaan
+
+```bash
+pip install --upgrade stashify-cli
+stashify sync "https://open.spotify.com/playlist/PLAYLIST_ID" -o "D:\Music\MyList" --dry-run
+```
+
 ## v1.5.0
 
 Unduhan diverifikasi setelah selesai, SoundCloud menjadi backup YouTube, dan unduhan bisa langsung masuk ke file playlist.
