@@ -19,8 +19,21 @@ def test_download_dir_missing(monkeypatch, tmp_path):
         "stashify.doctor.default_download_dir", lambda: tmp_path / "nope"
     )
     _, ok, detail = doctor.check_download_dir()
+    # tmp_path exists and is writable, so a missing folder is creatable, not a failure.
+    assert ok is True
+    assert "will be created" in detail
+
+
+def test_download_dir_uncreatable_parent(monkeypatch, tmp_path):
+    readonly = tmp_path / "readonly"
+    readonly.mkdir()
+    monkeypatch.setattr(
+        "stashify.doctor.default_download_dir", lambda: readonly / "sub" / "Downloads"
+    )
+    monkeypatch.setattr("stashify.doctor.os.access", lambda path, mode: False)
+    _, ok, detail = doctor.check_download_dir()
     assert ok is False
-    assert "does not exist" in detail
+    assert "cannot be created" in detail
 
 
 def test_lyrics_api_404_is_up(monkeypatch):
